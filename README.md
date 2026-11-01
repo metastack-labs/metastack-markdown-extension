@@ -21,7 +21,7 @@
 - **Drag and drop** Markdown files or folders onto the workspace, or open them with the file and folder pickers.
 - **Open `.md` files from anywhere.** Drag one onto any tab or open it from your file manager, and it opens in the workspace instead of as plain text. Local folder listings (`file:///…/`) open there too.
 - **GitHub-style rendering:** tables, task lists, footnotes, alerts (`> [!NOTE]`), syntax highlighting, KaTeX math, Mermaid diagrams, front matter, heading anchors, and an "On this page" outline that follows your scroll. Relative images and links resolve against the document's folder.
-- **MDX components:** MetaStack's content components (`PromptBlock`, `Callout`, `GuideImage`, `ShotPlaceholder`, `Steps`, `Checklist`, `Kbd`, `PullQuote`) render the way they do in MetaStack, live as you type. Props are read as plain text and never run as code; anything else shows as written. In `.mdx` files, `{/* comments */}` and `import`/`export` lines are hidden.
+- **MDX components:** tags like `<PromptBlock>` render as designed blocks, live as you type. MetaStack's content components are built in, and you can add your own with a [component kit](#custom-components). Props are read as plain text and never run as code. In `.mdx` files, `{/* comments */}` and `import`/`export` lines are hidden.
 - **Lossless editing** in Read, Edit and Split (live preview) views. Files are saved exactly as written, line endings included; nothing is reformatted.
 - **Real saves** (Chrome and Edge): changes go straight back to the file on disk, with a warning if another app changed it first, and the view reloads when the file changes while you're reading.
 - **Folders that stick** (Chrome and Edge): opened folders are remembered across sessions, and `.gitignore`d and dependency folders are hidden from the tree.
@@ -45,6 +45,16 @@ Open **Settings** to choose a theme, page width, text size and line spacing. You
 ![Settings showing theme, page width, text size, line spacing, local file preferences and keyboard shortcuts.](assets/screenshots/reading-settings.webp)
 
 </details>
+
+## Custom components
+
+A component kit is a Markdown file that says how MDX tags render: an HTML template and CSS for each component, with no code. There are three ways to start one:
+
+- **Settings → Components → New kit** opens a starter kit with three example components.
+- When a document uses a tag no kit renders, choose **Create a component for `<Tag>`** in its place. You get a kit already set up from how the document uses it.
+- The pencil next to any kit in **Settings → Components** opens a copy to change, including the built-in MetaStack kit.
+
+The kit opens in Split view with live previews. Choose **Install kit** above it when it looks right, and **Save a copy** to keep the file. To use a kit someone sent you, choose **Install from file…** in Settings → Components. The format, template tags and styling rules are in [docs/component-kits.md](docs/component-kits.md).
 
 ## Install
 
@@ -132,9 +142,11 @@ bun run dev
 
 ```
 src/
+  kits/             the built-in MetaStack kit and the starter kit
   entrypoints/      background, file:// content script, workspace page
   app/              React workspace: state (use-workspace.ts), components
-  lib/markdown/     rendering, sanitising, math and diagrams, task lists
+  lib/markdown/     rendering, sanitising, MDX components, math and diagrams, task lists
+  lib/kits/         component kits: file format, templates, CSS scoping, storage
   lib/fs/           file tree model, saving, saved folders, drag-and-drop intake
   lib/              settings and the file hand-off contract
   styles/           tokens, reading typography, code colours
@@ -143,7 +155,7 @@ public/             icons and the extension's name and description
 scripts/            brand rendering, build and source verification
 assets/brand/       store images and their provenance
 assets/screenshots/ lossless WebP screenshots used in this README
-docs/               store listing copy and the publishing runbook
+docs/               component kit reference, store listing copy, publishing runbook
 examples/           sample documents
 ```
 

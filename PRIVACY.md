@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated 31 October 2026_
+_Last updated 1 November 2026_
 
 MetaStack Markdown is a browser extension for reading and editing Markdown files on your own computer. It is built so that your documents stay there.
 
@@ -15,9 +15,10 @@ MetaStack Markdown is a browser extension for reading and editing Markdown files
 | Data | Where it's kept | Why | How long |
 | --- | --- | --- | --- |
 | The Markdown files and folders you open | In the open workspace tab | To show and edit them | Until you close the tab |
-| The text of a local file the browser opened (a `file://` page), its address, and the list of files in its folder | The extension's local storage | To hand the file from the browser's tab to the workspace | Deleted after 7 days; at most 20 are kept |
+| The text of a local file the browser opened (a `file://` page), its address, and the list of files in its folder | The extension's local storage | To hand the file from the browser's tab to the workspace | Entries older than 7 days are removed when the extension's background process starts or another local file is opened; at most 20 are kept |
 | Folders you choose to keep (Chrome and Edge) | The extension's IndexedDB, as the browser's file-access handles, with the folder name and when it was added and last opened. File contents are not stored | To reopen those folders in later sessions | Until you remove the folder from the sidebar |
 | Your settings (theme, text size, layout) | The extension's local storage | To remember your preferences | Until you change them |
+| Component kits you install (Markdown files of templates and styles) | The extension's local storage | To show the components they define in your documents | Until you remove them in Settings → Components |
 
 The workspace page's address includes the path of the open file, so it appears in your browser history like any other page you visit.
 
@@ -33,7 +34,7 @@ Documents can point to things on the internet. When a document includes an image
 
 ## Permissions
 
-- **Storage** keeps your settings and the hand-off data described above.
+- **Storage** keeps your settings, installed component kits and the hand-off data described above.
 - **Access to `file://` pages** lets a small script run on local files the browser opens, so Markdown files and folder listings open in the workspace. It never runs on websites. Chrome and Edge run it only after you turn on **Allow access to file URLs** for the extension.
 
 ## Changes

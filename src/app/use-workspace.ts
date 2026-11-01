@@ -880,6 +880,19 @@ export function useWorkspace() {
 		setMode((current) => (current === 'read' ? 'edit' : current));
 	}, [applyDocument, guardUnsaved, updateDraft]);
 
+	/** Opens generated text (a starter component kit, say) as an unsaved document, in Split view. */
+	const openUntitled = useCallback(
+		async (name: string, text: string) => {
+			if (!(await guardUnsaved())) return;
+			applyDocument(
+				makeDocument({ name, node: null, origin: { type: 'untitled' }, text: '', lastModified: null, crumbs: [] })
+			);
+			updateDraft(text);
+			setMode('split');
+		},
+		[applyDocument, guardUnsaved, updateDraft]
+	);
+
 	/** Returns an error message for the dialog, or null on success. */
 	const createDocument = useCallback(
 		async (rawName: string): Promise<string | null> => {
@@ -1125,6 +1138,7 @@ export function useWorkspace() {
 			resolveAsset,
 			toggleTaskAt,
 			requestNewDocument,
+			openUntitled,
 			createDocument,
 			closeNewDocument: () => setNewDocumentTarget(null),
 			reloadFromDisk,
@@ -1169,6 +1183,7 @@ export function useWorkspace() {
 			resolveAsset,
 			toggleTaskAt,
 			requestNewDocument,
+			openUntitled,
 			createDocument,
 			reloadFromDisk,
 			dismissDiskChange,
