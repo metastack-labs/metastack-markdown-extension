@@ -21,14 +21,26 @@ The handoff folder is `.output/chrome-web-store/0.1.0/`:
 
 Upload only the Chrome package ZIP, not the handoff folder or a Firefox/source ZIP. `manifest.json` is at the package root. The npm package's `private: true` flag does not prevent Chrome Web Store publication.
 
-The product name remains **MetaStack Markdown** unless a different name is selected before building. The package filename and GitHub repository need not match the display name.
+To rebuild the handoff from the intended release source:
+
+```bash
+bun install --frozen-lockfile
+bun run check
+bun run zip
+bun run verify:sources
+node scripts/prepare-chrome-store.ts
+```
+
+Use a clean checkout for a release build. The assembly script checks every ZIP entry against the built Chrome files, reads the name and version from the source, and records its commit and working-tree status. Keep the check results in `validation.md` beside the package; assembling files alone does not certify that tests passed.
+
+The selected product name is **MetaStack Markdown**. The package filename and GitHub repository need not match the display name.
 
 ## Before submission
 
 1. Review the release record and screenshot selection. Existing captures show actual product UI but predate component kits. The reading screenshot includes internal document front matter; the welcome screenshot is sufficient to meet the one-screenshot minimum.
 2. Commit and publish the release source, including `PRIVACY.md`, to the public repository. Confirm the privacy-policy URL contains the component-kit and retention disclosures in this release. A local candidate does not update that public page.
 3. Run the repository CI for that commit before creating the release tag. If the source changes after the candidate was built, rebuild and replace the upload ZIP and its checksums.
-4. Do a short manual check of opening a file, editing and saving a copy, and installing/removing the starter component kit. Browser QA was not part of the automated preparation.
+4. Do a short manual check of opening a file, editing and saving a copy, and installing/removing the starter component kit. Browser QA was not part of the automated preparation. The unpacked Chrome build is `.output/chrome-mv3/` in the release checkout; load it through chrome://extensions → Developer mode → Load unpacked if testing before the store upload.
 
 ## Create the listing
 

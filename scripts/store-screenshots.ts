@@ -13,9 +13,9 @@ const screenshots = [
 
 await mkdir(root('assets/brand/store'), { recursive: true });
 for (const [source, name] of screenshots) {
-	const file = root(`assets/brand/store/screenshot-${name}.v1.png`);
+	const file = root(`assets/brand/store/screenshot-${name}.v2.png`);
 	const output = await sharp(root(`assets/screenshots/${source}.webp`))
-		.resize(1280, 800, { fit: 'contain', background: '#ffffff', withoutEnlargement: true })
+		.resize(1280, 800, { fit: 'fill' })
 		.flatten({ background: '#ffffff' })
 		.removeAlpha()
 		.png({ compressionLevel: 9 })

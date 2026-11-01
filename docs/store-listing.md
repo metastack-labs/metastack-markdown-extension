@@ -105,14 +105,14 @@ Upload the Chrome zip (`.output/*-chrome.zip`) in Partner Center and reuse the C
 
 ## Screenshots
 
-The prepared set in `assets/brand/store/` uses the original captures in `assets/screenshots/`, resized without cropping onto an opaque 1280×800 canvas. Run `node scripts/store-screenshots.ts` to reproduce them. No UI content is generated or retouched.
+The prepared set in `assets/brand/store/` uses the original captures in `assets/screenshots/`, resized to an opaque, full-bleed 1280×800 image without cropping. A small aspect-ratio adjustment (about 4%) keeps every UI control visible. Run `node scripts/store-screenshots.ts` to reproduce them. No UI content is generated or retouched.
 
 | File | Shows |
 | --- | --- |
-| `screenshot-welcome.v1.png` | Opening a local file, folder or new document |
-| `screenshot-reading.v1.png` | Reading with a folder sidebar, front matter and outline |
-| `screenshot-folders.v1.png` | Browsing a local folder |
-| `screenshot-settings.v1.png` | Theme, text size and reading layout controls |
+| `screenshot-welcome.v2.png` | Opening a local file, folder or new document |
+| `screenshot-reading.v2.png` | Reading with a folder sidebar, front matter and outline |
+| `screenshot-folders.v2.png` | Browsing a local folder |
+| `screenshot-settings.v2.png` | Theme, text size and reading layout controls |
 
 Review these images before upload. The reading capture contains the source document's front matter, including internal links and a ticket reference. The captures predate component kits and do not demonstrate that feature. At least one screenshot is required; use the welcome image if you prefer to leave the document capture out.
 
