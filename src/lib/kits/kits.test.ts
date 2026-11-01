@@ -268,6 +268,21 @@ describe('kits', () => {
 		assert.match(guide, /src="https:\/\/example.test\/guide.png"/);
 	});
 
+	test('SVG presentation attributes cannot introduce remote images through CSS functions', () => {
+		const source = (mask: string) =>
+			`---\nkit: Masks\n---\n## Box\n\`\`\`html\n<svg><rect width="10" height="10" mask="${mask}"></rect></svg>\n\`\`\``;
+		for (const value of [
+			"image-set('https://example.test/pixel' 1x)",
+			"-webkit-image-set('https://example.test/pixel' 1x)",
+			"cross-fade(url('https://example.test/pixel'), none, 50%)",
+			"url('data:image/svg+xml,test')",
+		]) {
+			assert.equal(parseKit(source(value))?.kit, null, value);
+		}
+		assert.ok(parseKit(source('url(#local-mask)'))?.kit);
+		assert.ok(parseKit(source('none'))?.kit);
+	});
+
 	test('reports bounded rendering failures without losing the rest of the document', () => {
 		const kit = mustParse('---\nkit: Bounded\n---\n## Box\n```html\n<div>{{text}}</div>\n```');
 		const html = renderMarkdown(`<Box text="${'x'.repeat(MAX_RENDER_CHARS + 1)}" />\n\nAfter the component.`, {

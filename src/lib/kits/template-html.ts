@@ -3,6 +3,8 @@
  * trying to repair it like a browser. Complete static tags and quoted attributes ensure that
  * removing sections or escaping prop values cannot create a new tag or attribute.
  */
+import { isSafeCssValue } from './kit-css.ts';
+
 const SPACE = /[\t\n\f\r ]/;
 const RESOURCE_ATTRIBUTES = new Set([
 	'src',
@@ -134,7 +136,8 @@ export function inspectTemplateHtml(source: string): {
 			if (
 				CSS_ATTRIBUTES.has(name) &&
 				value &&
-				(/[&\\]|\{\{/.test(value) || (/url\s*\(/i.test(value) && !/^url\(["']?#[\w:.-]+["']?\)$/.test(value)))
+				(/[&\\]|\{\{/.test(value) ||
+					(!/^url\(["']?#[\w:.-]+["']?\)$/.test(value) && (!isSafeCssValue(value) || /url\s*\(/i.test(value))))
 			) {
 				fail(offset, `Use a plain value or local \`url(#id)\` for \`${name}\`; put other styling in CSS`);
 			}
