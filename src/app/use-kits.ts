@@ -6,9 +6,11 @@ import { type Kit, type KitProblem, parseKit } from '../lib/kits/kit.ts';
 import { kitScope, scopeRules } from '../lib/kits/kit-css.ts';
 import {
 	BUILT_IN_KIT_ID,
+	createKitWriter,
 	EMPTY_STORED_KITS,
 	installKit,
 	KITS_KEY,
+	type KitTarget,
 	normaliseStoredKits,
 	removeKit,
 	type StoredKits,
@@ -40,31 +42,47 @@ export type InstallOutcome =
 
 export interface Kits {
 	readonly ready: boolean;
+	readonly error: string | null;
 	/** The built-in kit first, then installed kits in the order they were added. */
 	readonly list: readonly InstalledKit[];
 	/** Enabled kits, lowest priority first: a later kit's component wins over an earlier one's. */
 	readonly active: readonly Kit[];
 	readonly install: (source: string) => Promise<InstallOutcome>;
-	readonly remove: (id: string) => Promise<void>;
-	readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
+	/** Null on success; an actionable message if saving failed. */
+	readonly remove: (id: string) => Promise<string | null>;
+	readonly setEnabled: (target: KitTarget, enabled: boolean) => Promise<string | null>;
 }
+
+const SAVE_ERROR = 'Couldn’t save your kits in this browser. Free some local storage and try again.';
 
 export function useKits(): Kits {
 	const [stored, setStored] = useState<StoredKits>(EMPTY_STORED_KITS);
 	const [ready, setReady] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const loaded = useRef(false);
 	const latest = useRef(stored);
 	latest.current = stored;
 
 	useEffect(() => {
 		let cancelled = false;
-		void browser.storage.local.get(KITS_KEY).then((result) => {
-			if (cancelled) return;
-			setStored(normaliseStoredKits(result[KITS_KEY]));
-			setReady(true);
-		});
+		void browser.storage.local
+			.get(KITS_KEY)
+			.then((result) => {
+				if (cancelled) return;
+				latest.current = normaliseStoredKits(result[KITS_KEY]);
+				setStored(latest.current);
+				loaded.current = true;
+				setReady(true);
+			})
+			.catch(() => {
+				if (!cancelled) setError('Couldn’t load your saved kits. Reopen this workspace to try again.');
+			});
 		// Other workspace tabs install and remove kits too.
 		const onChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
-			if (area === 'local' && KITS_KEY in changes) setStored(normaliseStoredKits(changes[KITS_KEY]?.newValue));
+			if (area === 'local' && KITS_KEY in changes) {
+				latest.current = normaliseStoredKits(changes[KITS_KEY]?.newValue);
+				setStored(latest.current);
+			}
 		};
 		browser.storage.onChanged.addListener(onChanged);
 		return () => {
@@ -73,11 +91,21 @@ export function useKits(): Kits {
 		};
 	}, []);
 
-	const save = useCallback(async (next: StoredKits) => {
-		latest.current = next;
-		setStored(next);
-		await browser.storage.local.set({ [KITS_KEY]: next });
-	}, []);
+	const save = useMemo(
+		() =>
+			createKitWriter(
+				() => {
+					if (!loaded.current) throw new Error('Kits have not loaded');
+					return latest.current;
+				},
+				(next) => browser.storage.local.set({ [KITS_KEY]: next }),
+				(next) => {
+					latest.current = next;
+					setStored(next);
+				}
+			),
+		[]
+	);
 
 	const list = useMemo<InstalledKit[]>(() => {
 		const installed = stored.kits.map((entry): InstalledKit => {
@@ -114,23 +142,44 @@ export function useKits(): Kits {
 
 	const install = useCallback(
 		async (source: string): Promise<InstallOutcome> => {
-			const result = installKit(latest.current, source, Date.now());
-			if (!result.stored) return { problems: result.problems };
-			await save(result.stored);
-			return { kit: result.kit, replaced: result.replaced };
+			try {
+				return await save<InstallOutcome>((current) => {
+					const result = installKit(current, source, Date.now());
+					return result.stored
+						? { next: result.stored, result: { kit: result.kit, replaced: result.replaced } }
+						: { result: { problems: result.problems } };
+				});
+			} catch {
+				return { problems: [{ line: 1, message: SAVE_ERROR }] };
+			}
 		},
 		[save]
 	);
 
-	const remove = useCallback((id: string) => save(removeKit(latest.current, id)), [save]);
+	const remove = useCallback(
+		async (id: string): Promise<string | null> => {
+			try {
+				return await save((current) => ({ next: removeKit(current, id), result: null }));
+			} catch {
+				return SAVE_ERROR;
+			}
+		},
+		[save]
+	);
 	const setEnabled = useCallback(
-		(id: string, enabled: boolean) => save(setKitEnabled(latest.current, id, enabled)),
+		async (target: KitTarget, enabled: boolean): Promise<string | null> => {
+			try {
+				return await save((current) => ({ next: setKitEnabled(current, target, enabled), result: null }));
+			} catch {
+				return SAVE_ERROR;
+			}
+		},
 		[save]
 	);
 
 	return useMemo(
-		() => ({ ready, list, active, install, remove, setEnabled }),
-		[ready, list, active, install, remove, setEnabled]
+		() => ({ ready, error, list, active, install, remove, setEnabled }),
+		[ready, error, list, active, install, remove, setEnabled]
 	);
 }
 

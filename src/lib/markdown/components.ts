@@ -7,7 +7,7 @@
  * (copy, check) are wired up by MarkdownView through `data-action`.
  */
 import type { ChildrenKind, Kit, KitComponent } from '../kits/kit.ts';
-import { renderTemplate, type TemplateValue } from '../kits/template.ts';
+import { renderTemplate, TemplateLimitError, type TemplateValue } from '../kits/template.ts';
 import { escapeHtml } from './html.ts';
 import type { JsxProp } from './jsx.ts';
 
@@ -142,13 +142,19 @@ export function renderComponent(
 	if (!component) return renderFallback(name, written, children, [], inline);
 	const { props, problems } = resolveProps(component, written);
 	if (problems.length > 0) return renderFallback(name, written, children, problems, inline);
-	const html = renderTemplate(component.template, {
-		props,
-		children: children.html,
-		items: children.items,
-		id: context.id(component.name.toLowerCase()),
-		escape: escapeHtml,
-	});
+	let html: string;
+	try {
+		html = renderTemplate(component.template, {
+			props,
+			children: children.html,
+			items: children.items,
+			id: context.id(component.name.toLowerCase()),
+			escape: escapeHtml,
+		});
+	} catch (error) {
+		if (!(error instanceof TemplateLimitError)) throw error;
+		return renderFallback(name, written, children, [error.message], inline);
+	}
 	const tag = inline || component.children === 'inline' ? 'span' : 'div';
 	const attributes = `class="mdx-kit" data-kit="${escapeHtml(component.kitId)}" data-component="${escapeHtml(name)}"`;
 	return `<${tag} ${attributes}>${html}</${tag}>${tag === 'div' ? '\n' : ''}`;

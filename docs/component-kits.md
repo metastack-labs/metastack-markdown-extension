@@ -80,6 +80,8 @@ Templates are HTML with a few tags in double braces.
 
 Props are always plain text. A document can write `title="…"`, `title={"…"}` or a template literal without `${}`. Anything else, like `title={user.name}`, isn't run: the component shows a note saying that prop must be plain text.
 
+Use complete, static HTML tags and attribute names, and quote every attribute value. Sections and template comments go between complete HTML tags. A resource attribute such as `src`, `srcset`, `poster` or an SVG image's `href` must be exactly one prop, such as `src="{{src}}"`. Its prop cannot have a kit default: the complete address must be written in the document. Fixed addresses, encoded addresses and combinations such as `src="{{host}}/{{path}}"` are rejected. Ordinary navigation links such as `<a href="https://example.com">` are allowed.
+
 A template that starts with an inline element (`<span>`, `<kbd>`, `<code>`, `<mark>`, …) is an inline component, used inside a sentence. Otherwise it's a block.
 
 ## Interactive parts
@@ -98,11 +100,13 @@ Templates can't contain scripts, but they can use these behaviours:
 - Use the theme colours so light and dark both work: `var(--fg)`, `var(--fg-muted)`, `var(--fg-subtle)`, `var(--line)`, `var(--line-strong)`, `var(--surface)`, `var(--surface-raised)`, `var(--surface-hover)`, `var(--accent)`, `var(--accent-soft)`, `var(--warning)`, `var(--warning-soft)`, `var(--danger)`, `var(--danger-soft)`, `var(--success)`, `var(--code-bg)`, `var(--font-mono)`.
 - Plain rules, plus `@media`, `@supports`, `@container` and `@layer` around them, are kept. Nested CSS, `@import`, `@font-face` and `@keyframes` are removed.
 - Nothing may load from the network: `url()` only accepts `data:` URLs, and `image-set()` is removed. Images in templates should come from props, as `GuideImage` does with `src="{{src}}"`.
+- Declarations with CSS escapes, comments or brace blocks are removed, including custom properties, so they cannot hide resource loads or escape the kit's scope. Escaped selectors are also removed. SVG presentation attributes accept plain values and local `url(#id)` references; put other styling in CSS blocks.
 
 ## Limits and safety
 
 - Kit output is sanitised like the rest of the document: scripts, event handlers, `style` attributes, forms and embeds are removed.
-- A kit file can be up to 256 KB with up to 100 components. Up to 50 kits can be installed, 4 MB in total.
-- Templates can't contain `<script>`, `<style>`, `style="…"` or `on…=` handlers, or load from fixed web addresses (`src="https://…"`); the kit reports each of these with its line. Addresses that come from props are fine.
+- A kit file can be up to 256 KB of UTF-8 text with up to 100 components. Up to 50 kits can be installed, with a 4 MB limit on the serialized storage data, including JSON escaping. A failed save leaves the previous installed kits in place and reports an error.
+- Templates can't contain `<script>`, `<style>`, raw-text elements such as `<textarea>`, SVG animation elements, `style="…"` or `on…=` handlers, or load from fixed web addresses; the kit reports each of these with its line. Complete resource addresses provided by document props are allowed.
+- Sections can nest up to 32 levels. A repeating `{{#items}}` section cannot contain another repeating list section. Rendering also has work and output limits; a component that exceeds them shows a message while the rest of the document stays readable.
 - Installed kits are kept in the extension's local storage and never leave your computer. See the [privacy policy](../PRIVACY.md).
 - A component needing real logic, such as fetching data or keeping state beyond the behaviours above, can't be written as a kit. Browser extension stores don't allow extensions to run code they didn't ship with.

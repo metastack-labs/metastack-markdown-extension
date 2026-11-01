@@ -4,11 +4,28 @@ import { describe, test } from 'node:test';
 import { registryFromKits } from '../markdown/components.ts';
 import { escapeHtml } from '../markdown/html.ts';
 import { renderMarkdown } from '../markdown/render.ts';
-import { isKitSource, type Kit, parseKit } from './kit.ts';
+import { isKitSource, type Kit, MAX_KIT_BYTES, parseKit } from './kit.ts';
 import { type CssRuleLike, isSafeCssValue, kitScope, scopeRules } from './kit-css.ts';
 import { kitForComponent } from './starter.ts';
-import { installKit, normaliseStoredKits, removeKit, setKitEnabled } from './store.ts';
-import { compileTemplate, renderTemplate, type Template, type TemplateData } from './template.ts';
+import {
+	createKitWriter,
+	installKit,
+	KITS_KEY,
+	MAX_INSTALLED_BYTES,
+	normaliseStoredKits,
+	removeKit,
+	setKitEnabled,
+} from './store.ts';
+import {
+	compileTemplate,
+	MAX_RENDER_CHARS,
+	MAX_RENDER_STEPS,
+	MAX_TEMPLATE_DEPTH,
+	renderTemplate,
+	type Template,
+	type TemplateData,
+	TemplateLimitError,
+} from './template.ts';
 
 const kitFile = (name: string) => readFileSync(new URL(`../../kits/${name}`, import.meta.url), 'utf8');
 
@@ -78,6 +95,19 @@ describe('templates', () => {
 		assert.deepEqual([...template.references], ['label', 'open']);
 		assert.equal(template.usesChildren, true);
 		assert.equal(template.rootTag, 'kbd');
+	});
+
+	test('bounds section nesting, list expansion, work and output', () => {
+		assert.match(errorsOf(`${'{{#items}}'.repeat(12)}x${'{{/items}}'.repeat(12)}`).join(' '), /can’t repeat inside/);
+		assert.match(
+			errorsOf(`${'{{#open}}'.repeat(MAX_TEMPLATE_DEPTH + 1)}x${'{{/open}}'.repeat(MAX_TEMPLATE_DEPTH + 1)}`).join(' '),
+			/nest at most/
+		);
+		assert.throws(
+			() => fill('{{#items}}{{/items}}', { items: Array(MAX_RENDER_STEPS + 1).fill('') }),
+			TemplateLimitError
+		);
+		assert.throws(() => fill('{{text}}', { props: { text: 'x'.repeat(MAX_RENDER_CHARS + 1) } }), TemplateLimitError);
 	});
 });
 
@@ -201,6 +231,51 @@ describe('kits', () => {
 		assert.equal(isKitSource('---\nkit: Mine\n---\n'), true);
 		assert.match(parseKit('---\nkit: Mine\n---\n# Nothing yet')?.problems[0]?.message ?? '', /Add a component/);
 	});
+
+	test('resource addresses must be exactly one document prop, with no default or generated markup', () => {
+		const source = (html: string, table = '') =>
+			`---\nkit: Private\n---\n## PromptBlock\n${table}\n\`\`\`html\n${html}\n\`\`\``;
+		for (const html of [
+			'<img src="https:&#47;&#47;example.test/pixel?text={{text}}">',
+			'<img src="{{host}}{{text}}">',
+			'<img src="{{host}}?text={{text}}">',
+			'<img src="{{#text}}https://example.test/{{text}}{{/text}}">',
+			'<img s{{! split}}rc="https://example.test/">',
+			'<{{! split}}img src="https://example.test/">',
+			'<img/src="https://example.test/">',
+			'<img src="{{src}}" src="https://example.test/">',
+			'<svg><image href="https:&sol;&sol;example.test/{{text}}"></image></svg>',
+			'<svg><path fill="u&#114;l(https://example.test/{{text}})"></path></svg>',
+			'<!-- {{text}} --><img src="https://example.test/">',
+			'<!--><img src="https:&#47;&#47;example.test/{{text}}">-->',
+			'<!---><img src="https:&#47;&#47;example.test/{{text}}">-->',
+			'<svg><animateColor attributeName="href" values="https://example.test/{{text}}"></animateColor></svg>',
+			'<img src="{{id}}">',
+		])
+			assert.equal(parseKit(source(html))?.kit, null, html);
+		const defaults = '| Prop | Default |\n| --- | --- |\n| src | https://example.test/ |';
+		assert.match(parseKit(source('<img src="{{src}}">', defaults))?.problems[0]?.message ?? '', /can’t have a default/);
+		const composedDefaults = `${defaults}\n| text | private |`;
+		assert.equal(parseKit(source('<img src="{{src}}{{text}}">', composedDefaults))?.kit, null);
+		const kit = mustParse(source('<img src="{{src}}" alt="{{text}}">'));
+		const html = renderMarkdown('<PromptBlock src="https://example.test/user-chosen.png" text="private" />', {
+			components: registryFromKits([kit]),
+		}).html;
+		assert.match(html, /src="https:\/\/example.test\/user-chosen.png" alt="private"/);
+		const guide = renderMarkdown('<GuideImage src="https://example.test/guide.png" alt="Guide" caption="Caption" />', {
+			components: registryFromKits([mustParse(kitFile('metastack.kit.md'))]),
+		}).html;
+		assert.match(guide, /src="https:\/\/example.test\/guide.png"/);
+	});
+
+	test('reports bounded rendering failures without losing the rest of the document', () => {
+		const kit = mustParse('---\nkit: Bounded\n---\n## Box\n```html\n<div>{{text}}</div>\n```');
+		const html = renderMarkdown(`<Box text="${'x'.repeat(MAX_RENDER_CHARS + 1)}" />\n\nAfter the component.`, {
+			components: registryFromKits([kit]),
+		}).html;
+		assert.match(html, /too large to render/);
+		assert.match(html, /After the component/);
+	});
 });
 
 describe('starter kit for an unknown component', () => {
@@ -230,21 +305,31 @@ describe('starter kit for an unknown component', () => {
 });
 
 describe('kit CSS', () => {
-	const rule = (selectorText: string, cssText: string): CssRuleLike => ({
-		cssText: `${selectorText} { ${cssText} }`,
+	const rule = (selectorText: string, values: Record<string, string>): CssRuleLike => ({
+		cssText: `${selectorText} { ${Object.entries(values)
+			.map(([name, value]) => `${name}: ${value};`)
+			.join(' ')} }`,
 		selectorText,
-		style: { cssText },
+		style: {
+			length: Object.keys(values).length,
+			item: (index) => Object.keys(values)[index] ?? '',
+			getPropertyValue: (name) => values[name] ?? '',
+			getPropertyPriority: () => '',
+		},
 	});
 
 	test('scopes every selector to the kit and keeps grouping rules', () => {
 		const scope = kitScope('notes');
 		const css = scopeRules(
 			[
-				rule('.tip, .tip > p:is(.a, .b)', 'color: var(--fg); margin: 0px;'),
-				{ cssText: '@media (min-width: 40em) { .tip { padding: 1rem; } }', cssRules: [rule('.tip', 'padding: 1rem;')] },
+				rule('.tip, .tip > p:is(.a, .b)', { color: 'var(--fg)', margin: '0px' }),
+				{
+					cssText: '@media (min-width: 40em) { .tip { padding: 1rem; } }',
+					cssRules: [rule('.tip', { padding: '1rem' })],
+				},
 				{ cssText: '@font-face { font-family: X; src: url(https://x.test/f.woff2); }' },
 				{ cssText: '@keyframes spin { }', cssRules: [] },
-				{ cssText: '@page :first { margin: 0; }', selectorText: ':first', style: { cssText: 'margin: 0;' } },
+				{ ...rule(':first', { margin: '0' }), cssText: '@page :first { margin: 0; }' },
 			],
 			scope
 		);
@@ -260,10 +345,14 @@ describe('kit CSS', () => {
 	test('drops declarations that would load anything but data: URLs', () => {
 		const css = scopeRules(
 			[
-				rule(
-					'.x',
-					'background: url("https://tracker.test/p.gif"); color: red; --icon: url("data:image/svg+xml,%3Csvg%3E"); mask: image-set("https://x.test/a.png" 1x); content: "a;b"; border-image: url(//x.test/b.png) 30;'
-				),
+				rule('.x', {
+					background: 'url("https://tracker.test/p.gif")',
+					color: 'red',
+					'--icon': 'url("data:image/svg+xml,%3Csvg%3E")',
+					mask: 'image-set("https://x.test/a.png" 1x)',
+					content: '"a;b"',
+					'border-image': 'url(//x.test/b.png) 30',
+				}),
 			],
 			kitScope('k')
 		);
@@ -274,6 +363,24 @@ describe('kit CSS', () => {
 		assert.equal(isSafeCssValue('linear-gradient(red, blue)'), true);
 		assert.equal(isSafeCssValue('-moz-element(#app)'), false);
 		assert.equal(isSafeCssValue("url( 'https://x.test' )"), false);
+	});
+
+	test('drops whole custom declarations with blocks, escapes or comments', () => {
+		const css = scopeRules(
+			[
+				rule('.x', {
+					'--breakout': 'url("https://blocked.test/") { ; } body { color:red; }',
+					'--escaped-url': String.raw`u\72l("https://example.test/")`,
+					'--escaped-image-set': String.raw`image\2d set("https://example.test/" 1x)`,
+					'--commented': 'image-set/**/("https://example.test/" 1x)',
+					color: 'red',
+				}),
+			],
+			kitScope('k')
+		);
+		assert.equal(css, '.markdown-body [data-kit="k"] .x { color: red; }');
+		assert.equal(isSafeCssValue(String.raw`u\72l("https://example.test/")`), false);
+		assert.equal(isSafeCssValue(String.raw`\69mage-set("https://example.test/" 1x)`), false);
 	});
 });
 
@@ -292,9 +399,9 @@ describe('installed kits', () => {
 		assert.equal(update.replaced, true);
 		assert.equal(update.stored.kits.length, 1);
 		assert.equal(update.stored.kits[0]?.installedAt, 10);
-		stored = setKitEnabled(update.stored, 'team-notes', false);
+		stored = setKitEnabled(update.stored, { id: 'team-notes', builtIn: false }, false);
 		assert.equal(stored.kits[0]?.enabled, false);
-		assert.equal(setKitEnabled(stored, 'metastack', false).builtInEnabled, false);
+		assert.equal(setKitEnabled(stored, { id: 'metastack', builtIn: true }, false).builtInEnabled, false);
 		assert.deepEqual(removeKit(stored, 'team-notes').kits, []);
 	});
 
@@ -314,6 +421,103 @@ describe('installed kits', () => {
 				builtInEnabled: false,
 				kits: [{ id: 'a', source: 's', enabled: true, installedAt: 0 }],
 			}
+		);
+	});
+
+	test('targets the built-in and installed MetaStack switches independently', () => {
+		const installed = installKit(normaliseStoredKits(undefined), kitSource('MetaStack'), 1);
+		assert.ok(installed.stored);
+		const builtInOff = setKitEnabled(installed.stored, { id: 'metastack', builtIn: true }, false);
+		assert.equal(builtInOff.builtInEnabled, false);
+		assert.equal(builtInOff.kits[0]?.enabled, true);
+		const copyOff = setKitEnabled(installed.stored, { id: 'metastack', builtIn: false }, false);
+		assert.equal(copyOff.builtInEnabled, true);
+		assert.equal(copyOff.kits[0]?.enabled, false);
+	});
+
+	test('limits UTF-8 kit files and serialized storage, including JSON escaping', () => {
+		const unicode = `${kitSource('Unicode')}\n${'界'.repeat(MAX_KIT_BYTES / 3)}`;
+		assert.ok(unicode.length < MAX_KIT_BYTES);
+		assert.match(parseKit(unicode)?.problems[0]?.message ?? '', /larger than 256 KB/);
+		let stored = normaliseStoredKits(undefined);
+		for (let index = 0; index < 16; index += 1) {
+			const result = installKit(stored, `${kitSource(`Escapes ${index}`)}\n${'\\'.repeat(140_000)}`, index);
+			if (!result.stored) {
+				assert.ok(index < 16);
+				assert.match(result.problems[0]?.message ?? '', /4 MB/);
+				assert.ok(new TextEncoder().encode(JSON.stringify({ [KITS_KEY]: stored })).byteLength <= MAX_INSTALLED_BYTES);
+				return;
+			}
+			stored = result.stored;
+		}
+		assert.fail('JSON-escaped kit contents must count toward the storage byte limit');
+	});
+
+	test('publishes only durable writes, preserves failures and serializes queued mutations', async () => {
+		let current = normaliseStoredKits(undefined);
+		let rejectWrite = true;
+		let finishWrite: (() => void) | undefined;
+		const writer = createKitWriter(
+			() => current,
+			async () => {
+				if (rejectWrite) throw new Error('quota exceeded');
+				await new Promise<void>((resolve) => {
+					finishWrite = resolve;
+				});
+			},
+			(next) => {
+				current = next;
+			}
+		);
+		const target = { id: 'metastack', builtIn: true };
+		await assert.rejects(
+			writer((state) => ({ next: setKitEnabled(state, target, false), result: 'saved' })),
+			/quota exceeded/
+		);
+		assert.equal(current.builtInEnabled, true);
+		rejectWrite = false;
+		const first = writer((state) => ({ next: setKitEnabled(state, target, false), result: 'first' }));
+		const second = writer((state) => {
+			assert.equal(state.builtInEnabled, false, 'queued writes must see the last confirmed state');
+			return { next: setKitEnabled(state, target, true), result: 'second' };
+		});
+		await Promise.resolve();
+		assert.equal(current.builtInEnabled, true, 'pending writes must not change visible state');
+		finishWrite?.();
+		assert.equal(await first, 'first');
+		await Promise.resolve();
+		assert.equal(current.builtInEnabled, false);
+		finishWrite?.();
+		assert.equal(await second, 'second');
+		assert.equal(current.builtInEnabled, true);
+	});
+
+	test('failed install and remove writes leave the previously installed kit intact', async () => {
+		const initial = installKit(normaliseStoredKits(undefined), kitSource('Saved'), 1);
+		assert.ok(initial.stored);
+		const current = initial.stored;
+		const writer = createKitWriter(
+			() => current,
+			async () => {
+				throw new Error('storage unavailable');
+			},
+			() => assert.fail('failed writes must not publish')
+		);
+		await assert.rejects(
+			writer((state) => {
+				const added = installKit(state, kitSource('New'), 2);
+				assert.ok(added.stored);
+				return { next: added.stored, result: added.kit };
+			}),
+			/storage unavailable/
+		);
+		await assert.rejects(
+			writer((state) => ({ next: removeKit(state, 'saved'), result: null })),
+			/storage unavailable/
+		);
+		assert.deepEqual(
+			current.kits.map((kit) => kit.id),
+			['saved']
 		);
 	});
 });

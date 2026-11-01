@@ -3,7 +3,7 @@ import { type Kit, type KitProblem, parseKit } from './kit.ts';
 
 export const KITS_KEY = 'componentKits';
 export const MAX_INSTALLED_KITS = 50;
-/** All installed kit files together; well inside the browser's 10 MB for extension storage. */
+/** Serialized UTF-8 storage bytes, leaving room for other extension data. */
 export const MAX_INSTALLED_BYTES = 4 * 1024 * 1024;
 export const BUILT_IN_KIT_ID = 'metastack';
 
@@ -60,21 +60,49 @@ export function installKit(stored: StoredKits, source: string, now: number): Ins
 	if (!existing && stored.kits.length >= MAX_INSTALLED_KITS) {
 		return { problems: [{ line: 1, message: `You can install up to ${MAX_INSTALLED_KITS} kits; remove one first` }] };
 	}
-	const othersBytes = stored.kits.reduce((total, item) => total + (item.id === kit.id ? 0 : item.source.length), 0);
-	if (othersBytes + source.length > MAX_INSTALLED_BYTES) {
-		return { problems: [{ line: 1, message: 'Installed kits are limited to 4 MB in total; remove one first' }] };
-	}
 	const entry: StoredKit = { id: kit.id, source, enabled: true, installedAt: existing?.installedAt ?? now };
 	const kits = existing ? stored.kits.map((item) => (item.id === kit.id ? entry : item)) : [...stored.kits, entry];
-	return { stored: { ...stored, kits }, kit, replaced: existing !== undefined };
+	const next = { ...stored, kits };
+	if (new TextEncoder().encode(JSON.stringify({ [KITS_KEY]: next })).byteLength > MAX_INSTALLED_BYTES) {
+		return { problems: [{ line: 1, message: 'Installed kits are limited to 4 MB in total; remove one first' }] };
+	}
+	return { stored: next, kit, replaced: existing !== undefined };
 }
 
 export function removeKit(stored: StoredKits, id: string): StoredKits {
 	return { ...stored, kits: stored.kits.filter((item) => item.id !== id) };
 }
 
-export function setKitEnabled(stored: StoredKits, id: string, enabled: boolean): StoredKits {
-	if (id === BUILT_IN_KIT_ID && !stored.kits.some((item) => item.id === id))
-		return { ...stored, builtInEnabled: enabled };
-	return { ...stored, kits: stored.kits.map((item) => (item.id === id ? { ...item, enabled } : item)) };
+export interface KitTarget {
+	readonly id: string;
+	readonly builtIn: boolean;
+}
+
+export function setKitEnabled(stored: StoredKits, target: KitTarget, enabled: boolean): StoredKits {
+	if (target.builtIn) return { ...stored, builtInEnabled: enabled };
+	return { ...stored, kits: stored.kits.map((item) => (item.id === target.id ? { ...item, enabled } : item)) };
+}
+
+/** Serialize local mutations; neither a failed write nor a queued stale snapshot is published. */
+export function createKitWriter(
+	read: () => StoredKits,
+	write: (next: StoredKits) => Promise<void>,
+	publish: (next: StoredKits) => void
+): <T>(change: (current: StoredKits) => { readonly next?: StoredKits; readonly result: T }) => Promise<T> {
+	let queue = Promise.resolve();
+	return <T>(change: (current: StoredKits) => { readonly next?: StoredKits; readonly result: T }): Promise<T> => {
+		const request = queue.then(async () => {
+			const { next, result } = change(read());
+			if (next) {
+				await write(next);
+				publish(next);
+			}
+			return result;
+		});
+		queue = request.then(
+			() => undefined,
+			() => undefined
+		);
+		return request;
+	};
 }

@@ -13,6 +13,7 @@
  *                               the children aren't a list
  *   {{! a comment }}
  */
+import { inspectTemplateHtml } from './template-html.ts';
 
 export type TemplateNode =
 	| { readonly type: 'text'; readonly value: string }
@@ -30,6 +31,8 @@ export interface Template {
 	readonly nodes: readonly TemplateNode[];
 	/** Prop names the template reads (reserved names excluded). */
 	readonly references: ReadonlySet<string>;
+	/** Whole resource attributes; these must come from the document, never kit defaults. */
+	readonly resourceProps: ReadonlySet<string>;
 	readonly usesChildren: boolean;
 	readonly usesItems: boolean;
 	/** Lower-case name of the first element, which decides whether the component is inline. */
@@ -59,6 +62,9 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
 const ITEM_SCOPE = new Set(['item', 'number', 'index']);
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const TAG = /\{\{([\s\S]*?)\}\}/g;
+export const MAX_TEMPLATE_DEPTH = 32;
+export const MAX_RENDER_STEPS = 50_000;
+export const MAX_RENDER_CHARS = 2 * 1024 * 1024;
 
 type HtmlContext = 'text' | 'tag' | 'double' | 'single' | 'comment';
 
@@ -123,6 +129,10 @@ export function compileTemplate(source: string): CompileResult {
 		last = offset + match[0].length;
 		const body = (match[1] ?? '').trim();
 		const sigil = body[0] === '#' || body[0] === '^' || body[0] === '/' || body[0] === '!' ? body[0] : '';
+		if (sigil && context !== 'text') {
+			errors.push({ message: 'Put sections and template comments between complete HTML tags', offset });
+			continue;
+		}
 		if (sigil === '!') continue;
 		const expression = body.slice(sigil.length).trim();
 		const equalsAt = expression.indexOf('=');
@@ -168,6 +178,12 @@ export function compileTemplate(source: string): CompileResult {
 		}
 
 		if (sigil === '#' || sigil === '^') {
+			if (stack.length >= MAX_TEMPLATE_DEPTH) {
+				return { errors: [{ message: `Templates can nest at most ${MAX_TEMPLATE_DEPTH} sections`, offset }] };
+			}
+			if (name === 'items' && sigil === '#' && inItems()) {
+				errors.push({ message: 'List sections can’t repeat inside another `{{#items}}` section', offset });
+			}
 			if (name === 'items' && equals !== null) {
 				errors.push({ message: "`{{#items}}` repeats the list; it can't compare with `=`", offset });
 			}
@@ -211,9 +227,17 @@ export function compileTemplate(source: string): CompileResult {
 		});
 	}
 	if (errors.length > 0) return { errors };
+	const markup = inspectTemplateHtml(source);
+	if (markup.problems.length > 0) return { errors: markup.problems };
+	for (const name of markup.resourceProps) {
+		if (RESERVED_NAMES.has(name))
+			return { errors: [{ message: `Resource addresses must use a document prop, not \`{{${name}}}\``, offset: 0 }] };
+	}
 
 	const rootTag = /^\s*(?:<!--[\s\S]*?-->\s*)*<([A-Za-z][\w-]*)/.exec(source)?.[1]?.toLowerCase() ?? null;
-	return { template: { nodes: root, references, usesChildren, usesItems, rootTag } };
+	return {
+		template: { nodes: root, references, resourceProps: markup.resourceProps, usesChildren, usesItems, rootTag },
+	};
 }
 
 export type TemplateValue = string | number | boolean | undefined;
@@ -263,27 +287,53 @@ function display(value: TemplateValue): string {
 	return String(value);
 }
 
-function renderNodes(nodes: readonly TemplateNode[], data: TemplateData, scope: Scope): string {
-	let out = '';
+export class TemplateLimitError extends Error {
+	constructor() {
+		super('This component is too large to render; shorten its template or list');
+	}
+}
+
+interface RenderBudget {
+	steps: number;
+	chars: number;
+	readonly parts: string[];
+}
+
+function renderNodes(
+	nodes: readonly TemplateNode[],
+	data: TemplateData,
+	scope: Scope,
+	budget: RenderBudget,
+	depth = 0
+): void {
+	if (depth > MAX_TEMPLATE_DEPTH) throw new TemplateLimitError();
+	const append = (text: string) => {
+		budget.chars += text.length;
+		if (budget.chars > MAX_RENDER_CHARS) throw new TemplateLimitError();
+		budget.parts.push(text);
+	};
 	for (const node of nodes) {
-		if (node.type === 'text') out += node.value;
-		else if (node.type === 'value') out += data.escape(display(lookup(node.name, data, scope)));
-		else if (node.type === 'html') out += node.name === 'children' ? data.children : (scope.item ?? '');
+		if (++budget.steps > MAX_RENDER_STEPS) throw new TemplateLimitError();
+		if (node.type === 'text') append(node.value);
+		else if (node.type === 'value') append(data.escape(display(lookup(node.name, data, scope))));
+		else if (node.type === 'html') append(node.name === 'children' ? data.children : (scope.item ?? ''));
 		else if (node.name === 'items' && !node.inverted) {
 			(data.items ?? []).forEach((item, index) => {
-				out += renderNodes(node.nodes, data, { item, index, number: index + 1 });
+				if (++budget.steps > MAX_RENDER_STEPS) throw new TemplateLimitError();
+				renderNodes(node.nodes, data, { item, index, number: index + 1 }, budget, depth + 1);
 			});
 		} else if (node.name === 'items') {
-			if (data.items === null) out += renderNodes(node.nodes, data, scope);
+			if (data.items === null) renderNodes(node.nodes, data, scope, budget, depth + 1);
 		} else {
 			const value = lookup(node.name, data, scope);
 			const shown = node.equals === null ? hasValue(value) : display(value) === node.equals;
-			if (shown !== node.inverted) out += renderNodes(node.nodes, data, scope);
+			if (shown !== node.inverted) renderNodes(node.nodes, data, scope, budget, depth + 1);
 		}
 	}
-	return out;
 }
 
 export function renderTemplate(template: Template, data: TemplateData): string {
-	return renderNodes(template.nodes, data, {}).trim();
+	const budget: RenderBudget = { steps: 0, chars: 0, parts: [] };
+	renderNodes(template.nodes, data, {}, budget);
+	return budget.parts.join('').trim();
 }

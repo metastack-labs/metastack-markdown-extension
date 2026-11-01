@@ -78,14 +78,6 @@ const TEMPLATE_RULES: ReadonlyArray<{ readonly pattern: RegExp; readonly message
 		pattern: /<[^>]*\son[a-z]+\s*=/i,
 		message: 'event handlers like `onclick` are removed; use `data-action` behaviours instead',
 	},
-	{
-		pattern: /<[^>]*\s(?:src|srcset|poster|data|xlink:href)\s*=\s*["']?\s*(?:https?:)?\/\//i,
-		message: 'templates can’t load from the internet; pass the address in a prop instead, like `src="{{src}}"`',
-	},
-	{
-		pattern: /<(?:image|use|feImage)\b[^>]*\shref\s*=\s*["']?\s*(?:https?:)?\/\//i,
-		message: 'templates can’t load from the internet; pass the address in a prop instead, like `href="{{href}}"`',
-	},
 ];
 const PROP_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -232,7 +224,8 @@ export function parseKit(source: string): KitParse | null {
 
 	const problems: KitProblem[] = [];
 	const problem = (line: number, message: string) => problems.push({ line, message });
-	if (source.length > MAX_KIT_BYTES) problem(1, `The kit is larger than ${MAX_KIT_BYTES / 1024} KB`);
+	if (new TextEncoder().encode(source).byteLength > MAX_KIT_BYTES)
+		return { kit: null, problems: [{ line: 1, message: `The kit is larger than ${MAX_KIT_BYTES / 1024} KB` }] };
 	const id = kitIdFromName(name);
 	if (!id) problem(2, 'The kit name needs at least one letter or digit');
 
@@ -331,6 +324,11 @@ export function parseKit(source: string): KitParse | null {
 			for (const reference of template.references) {
 				props[reference] = { type: 'string', required: false, allowed: null, default: null };
 			}
+		}
+		for (const name of template.resourceProps) {
+			if (props[name]?.default !== null && props[name]?.default !== undefined)
+				at(`The resource prop \`${name}\` can’t have a default; write its address in the document`, tableLine);
+			if (props[name]?.type === 'boolean') at(`The resource prop \`${name}\` must be text, not a flag`, tableLine);
 		}
 
 		let children: ChildrenKind = 'none';

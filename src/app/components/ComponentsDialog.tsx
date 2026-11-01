@@ -39,27 +39,34 @@ export function ComponentsDialog({
 }) {
 	const [reports, setReports] = useState<readonly InstallReport[]>([]);
 	const [removing, setRemoving] = useState<string | null>(null);
+	const [operationError, setOperationError] = useState<string | null>(null);
 	const replacedIds = new Set(kits.list.filter((entry) => !entry.builtIn && entry.enabled).map((entry) => entry.id));
 
 	useEffect(() => {
 		if (!open) {
 			setReports([]);
 			setRemoving(null);
+			setOperationError(null);
 		}
 	}, [open]);
 
 	const installFromFiles = async () => {
-		const files = await pickWithInput({ directory: false });
-		const next: InstallReport[] = [];
-		for (const file of files) {
-			const outcome = await kits.install(await file.text());
-			next.push(
-				outcome.kit
-					? { fileName: file.name, installed: outcome.kit.name, replaced: outcome.replaced, problems: [] }
-					: { fileName: file.name, installed: null, replaced: false, problems: outcome.problems }
-			);
+		setOperationError(null);
+		try {
+			const files = await pickWithInput({ directory: false });
+			const next: InstallReport[] = [];
+			for (const file of files) {
+				const outcome = await kits.install(await file.text());
+				next.push(
+					outcome.kit
+						? { fileName: file.name, installed: outcome.kit.name, replaced: outcome.replaced, problems: [] }
+						: { fileName: file.name, installed: null, replaced: false, problems: outcome.problems }
+				);
+			}
+			if (next.length > 0) setReports(next);
+		} catch {
+			setOperationError('Couldn’t read the kit file. Choose the file again to retry.');
 		}
-		if (next.length > 0) setReports(next);
 	};
 
 	return (
@@ -89,6 +96,9 @@ export function ComponentsDialog({
 				</>
 			}
 		>
+			<div role="alert" className="text-[12px] text-danger text-pretty">
+				{operationError ?? kits.error}
+			</div>
 			{reports.length > 0 ? (
 				<div className="mb-3 flex flex-col gap-2" role="status">
 					{reports.map((report) => (
@@ -154,8 +164,10 @@ export function ComponentsDialog({
 										type="button"
 										className="button button-danger"
 										onClick={() => {
-											setRemoving(null);
-											void kits.remove(entry.id);
+											void kits.remove(entry.id).then((error) => {
+												setOperationError(error);
+												if (!error) setRemoving(null);
+											});
 										}}
 									>
 										Remove
@@ -169,7 +181,7 @@ export function ComponentsDialog({
 										label={entry.name}
 										description={componentSummary(entry, entry.builtIn && replacedIds.has(entry.id))}
 										checked={entry.enabled}
-										onChange={(enabled) => void kits.setEnabled(entry.id, enabled)}
+										onChange={(enabled) => void kits.setEnabled(entry, enabled).then(setOperationError)}
 									/>
 								</div>
 								<div className="flex shrink-0 items-center gap-0.5 pt-2">

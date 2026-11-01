@@ -12,7 +12,10 @@
  */
 
 export interface CssDeclarationsLike {
-	readonly cssText: string;
+	readonly length: number;
+	item(index: number): string;
+	getPropertyValue(name: string): string;
+	getPropertyPriority(name: string): string;
 }
 
 export interface CssRuleLike {
@@ -54,21 +57,26 @@ const LOADING_FUNCTIONS = /(?:^|[^\w-])(?:-webkit-image-set|image-set|-moz-eleme
 
 /** True when a declaration value can't make the browser fetch anything except inline `data:` URLs. */
 export function isSafeCssValue(value: string): boolean {
+	// CSSOM preserves custom property spelling. Escapes/comments can hide loading functions;
+	// braces are legal in custom values but must never become rule boundaries when serialized.
+	if (/[\\{}]|\/\*/.test(value)) return false;
 	if (LOADING_FUNCTIONS.test(value)) return false;
-	for (const match of value.matchAll(/url\(\s*(["']?)\s*([^)"'\s]*)/gi)) {
+	for (const match of value.matchAll(/url\s*\(\s*(["']?)\s*([^)"'\s]*)/gi)) {
 		if (!/^data:/i.test(match[2] ?? '')) return false;
 	}
 	return true;
 }
 
 function safeDeclarations(style: CssDeclarationsLike): string {
-	return splitTopLevel(style.cssText, ';')
-		.filter((declaration) => {
-			const colon = declaration.indexOf(':');
-			return colon > 0 && isSafeCssValue(declaration.slice(colon + 1));
-		})
-		.map((declaration) => `${declaration};`)
-		.join(' ');
+	const declarations: string[] = [];
+	for (let index = 0; index < style.length; index += 1) {
+		const name = style.item(index);
+		const value = style.getPropertyValue(name);
+		if (!/^(?:--[\w-]+|-?[a-z][a-z0-9-]*)$/i.test(name) || !isSafeCssValue(value)) continue;
+		const priority = style.getPropertyPriority(name) === 'important' ? ' !important' : '';
+		declarations.push(`${name}: ${value}${priority};`);
+	}
+	return declarations.join(' ');
 }
 
 const GROUPING_RULE = /^@(media|supports|container|layer)\b([^{]*)\{/i;
@@ -78,10 +86,12 @@ function scopeRule(rule: CssRuleLike, scope: string): string {
 	if (text.startsWith('@')) {
 		const grouping = GROUPING_RULE.exec(text);
 		if (!grouping || !rule.cssRules) return '';
+		if (/[\\{}]|\/\*/.test(grouping[2] ?? '')) return '';
 		const inner = scopeRules(rule.cssRules, scope);
 		return inner ? `@${grouping[1]}${grouping[2]}{\n${inner}\n}` : '';
 	}
 	if (rule.selectorText === undefined || !rule.style) return '';
+	if (/[\\{}]|\/\*/.test(rule.selectorText)) return '';
 	const selectors = splitTopLevel(rule.selectorText, ',').map((selector) => `${scope} ${selector}`);
 	const declarations = safeDeclarations(rule.style);
 	return selectors.length && declarations ? `${selectors.join(', ')} { ${declarations} }` : '';
