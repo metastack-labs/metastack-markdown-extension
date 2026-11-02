@@ -1,25 +1,29 @@
 /**
- * MDX components the viewer renders, as HTML. Ported from MetaStack's production guide blocks
- * (metastack-app `learning-lab/guide-blocks.tsx`) and the content pipeline's lab and editorial
- * components, with the same props and copy so documents look the way they do in MetaStack.
+ * Renders MDX component elements with the components installed from kits (src/lib/kits). The
+ * built-in MetaStack kit (src/kits/metastack.kit.md) is one of them.
  *
- * Output is plain HTML that goes through the sanitizer like the rest of the document; interactive
- * parts (copy a prompt, tick a checklist) are wired up by MarkdownView through `data-action`.
+ * Output is plain HTML that goes through the sanitizer like the rest of the document. Each
+ * component is wrapped in `.mdx-kit[data-kit]`, which scopes its kit's CSS; interactive parts
+ * (copy, check) are wired up by MarkdownView through `data-action`.
  */
-import { escapeHtml, isRelativeReference } from './html.ts';
+import type { ChildrenKind, Kit, KitComponent } from '../kits/kit.ts';
+import { renderTemplate, TemplateLimitError, type TemplateValue } from '../kits/template.ts';
+import { escapeHtml } from './html.ts';
 import type { JsxProp } from './jsx.ts';
 
-export type PropValue = string | boolean;
+export type ComponentRegistry = ReadonlyMap<string, KitComponent>;
+export type { ChildrenKind };
 
-export interface PropSpec {
-	readonly type: 'string' | 'boolean';
-	readonly required?: boolean;
-	readonly oneOf?: readonly string[];
-	readonly default?: string;
+export const EMPTY_REGISTRY: ComponentRegistry = new Map();
+
+/** Later kits win when two define the same component. */
+export function registryFromKits(kits: readonly Kit[]): ComponentRegistry {
+	const registry = new Map<string, KitComponent>();
+	for (const kit of kits) {
+		for (const component of kit.components) registry.set(component.name, component);
+	}
+	return registry;
 }
-
-/** none: self-closing. block: Markdown between the tags. inline: text inside a sentence. list: one Markdown list. */
-export type ChildrenKind = 'none' | 'block' | 'inline' | 'list';
 
 export interface RenderedChildren {
 	readonly html: string;
@@ -32,177 +36,46 @@ export interface RenderContext {
 	readonly id: (prefix: string) => string;
 }
 
-export interface ComponentDefinition {
-	readonly name: string;
-	readonly children: ChildrenKind;
-	readonly props: Readonly<Record<string, PropSpec>>;
-	readonly render: (
-		props: Readonly<Record<string, PropValue | undefined>>,
-		children: RenderedChildren,
-		context: RenderContext
-	) => string;
-}
-
-const attr = (value: PropValue | undefined): string => escapeHtml(String(value ?? ''));
-
-// Lucide icons (ISC), as production's PromptBlock uses.
-const COPY_ICON =
-	'<svg class="mdx-icon mdx-icon-copy" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
-const CHECK_ICON =
-	'<svg class="mdx-icon mdx-icon-check" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-
-/** Status line under a prompt; MarkdownView swaps it after copying. */
-export const PROMPT_STATUS = {
-	idle: 'Replace the bracketed parts with your own details.',
-	copied: 'Prompt copied. Replace the bracketed parts before using it.',
-	failed: 'Copy isn’t available here. The prompt is selected, so you can copy it yourself.',
-} as const;
-
-function imageSource(src: string): string {
-	return isRelativeReference(src) ? `data-local-src="${escapeHtml(src)}"` : `src="${escapeHtml(src)}"`;
-}
-
-const DEFINITIONS: readonly ComponentDefinition[] = [
-	{
-		name: 'PromptBlock',
-		children: 'none',
-		props: { text: { type: 'string', required: true }, title: { type: 'string', default: 'A prompt to adapt' } },
-		render: ({ text, title }, _children, context) => {
-			const id = context.id('prompt');
-			return [
-				'<div class="mdx-prompt">',
-				'<div class="mdx-prompt-heading">',
-				`<p id="${id}">${attr(title)}</p>`,
-				`<button type="button" class="mdx-prompt-copy" data-action="copy-prompt" aria-label="Copy prompt: ${attr(title)}">${COPY_ICON}${CHECK_ICON}Copy prompt</button>`,
-				'</div>',
-				`<pre aria-labelledby="${id}"><code>${attr(text)}</code></pre>`,
-				`<p class="mdx-prompt-status" role="status">${PROMPT_STATUS.idle}</p>`,
-				'</div>\n',
-			].join('');
-		},
-	},
-	{
-		name: 'Callout',
-		children: 'block',
-		props: { variant: { type: 'string', required: true, oneOf: ['rule', 'note'] } },
-		render: ({ variant }, children) =>
-			`<aside class="mdx-callout" data-variant="${attr(variant)}"><p class="mdx-callout-label">${variant === 'rule' ? '✋ Rule' : 'Note'}</p><div class="mdx-callout-body">${children.html}</div></aside>\n`,
-	},
-	{
-		name: 'GuideImage',
-		children: 'none',
-		props: {
-			src: { type: 'string', required: true },
-			alt: { type: 'string', required: true },
-			caption: { type: 'string', required: true },
-		},
-		render: ({ src, alt, caption }) =>
-			`<figure class="mdx-guide-image"><img ${imageSource(String(src))} alt="${attr(alt)}" width="1200" height="675" loading="lazy"><figcaption>${attr(caption)}</figcaption></figure>\n`,
-	},
-	{
-		name: 'ShotPlaceholder',
-		children: 'none',
-		props: {
-			shot: { type: 'string', required: true },
-			brief: { type: 'string', required: true },
-			alt: { type: 'string', required: true },
-			caption: { type: 'string', required: true },
-		},
-		render: ({ shot, brief, alt, caption }) =>
-			[
-				`<figure class="mdx-shot-placeholder" data-shot="${attr(shot)}">`,
-				'<div class="mdx-shot-placeholder-frame">',
-				`<span class="mdx-shot-placeholder-label">Screenshot ${attr(shot)} · not captured yet</span>`,
-				`<span class="mdx-shot-placeholder-brief">${attr(brief)}</span>`,
-				`<span class="mdx-shot-placeholder-alt">Alt text: ${attr(alt)}</span>`,
-				'</div>',
-				`<figcaption>${attr(caption)}</figcaption>`,
-				'</figure>\n',
-			].join(''),
-	},
-	{
-		name: 'Steps',
-		children: 'list',
-		props: {},
-		render: (_props, children) => {
-			if (!children.items) return `<div class="mdx-steps">${children.html}</div>\n`;
-			const items = children.items.map(
-				(item, index) =>
-					`<li><span class="mdx-steps-number" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span><div class="mdx-steps-body">${item}</div></li>`
-			);
-			return `<ol class="mdx-steps">${items.join('')}</ol>\n`;
-		},
-	},
-	{
-		name: 'Checklist',
-		children: 'list',
-		props: { title: { type: 'string', default: 'Before moving on' } },
-		render: ({ title }, children, context) => {
-			if (!children.items) return `<div class="mdx-checklist">${children.html}</div>\n`;
-			const id = context.id('checklist');
-			const items = children.items.map(
-				(item) => `<li><label><input type="checkbox" data-action="checklist-item"><span>${item}</span></label></li>`
-			);
-			return [
-				`<div class="mdx-checklist" role="group" aria-labelledby="${id}">`,
-				`<p class="mdx-checklist-title" id="${id}">${attr(title)}</p>`,
-				`<ul class="mdx-checklist-items">${items.join('')}</ul>`,
-				`<p class="mdx-checklist-progress" role="status">0 of ${children.items.length} checked</p>`,
-				'</div>\n',
-			].join('');
-		},
-	},
-	{
-		name: 'Kbd',
-		children: 'inline',
-		props: {},
-		render: (_props, children) => `<kbd class="mdx-kbd">${children.html}</kbd>`,
-	},
-	{
-		name: 'PullQuote',
-		children: 'block',
-		props: { cite: { type: 'string' } },
-		render: ({ cite }, children) =>
-			`<figure class="mdx-pull-quote"><blockquote>${children.html}</blockquote>${cite ? `<figcaption>${attr(cite)}</figcaption>` : ''}</figure>\n`,
-	},
-];
-
-export const BUILT_IN_COMPONENTS: ReadonlyMap<string, ComponentDefinition> = new Map(
-	DEFINITIONS.map((definition) => [definition.name, definition])
-);
-
-export function componentDefinition(name: string): ComponentDefinition | undefined {
-	return BUILT_IN_COMPONENTS.get(name);
-}
-
 interface ResolvedProps {
-	readonly props: Record<string, PropValue | undefined>;
+	readonly props: Record<string, TemplateValue>;
 	/** Reasons the component can't render as written. */
 	readonly problems: string[];
 }
 
-/** Checks the written props against the definition, filling defaults. */
-export function resolveProps(definition: ComponentDefinition, written: readonly JsxProp[]): ResolvedProps {
-	const props: Record<string, PropValue | undefined> = {};
+/** Checks the written props against the component's props table, filling defaults. */
+export function resolveProps(component: KitComponent, written: readonly JsxProp[]): ResolvedProps {
+	const props: Record<string, TemplateValue> = {};
 	const problems: string[] = [];
 	const given = new Map(written.map((prop) => [prop.name, prop.value]));
-	for (const [name, spec] of Object.entries(definition.props)) {
+	const specs = component.declaredProps
+		? component.props
+		: // No props table: every written prop is plain text the template may use.
+			Object.fromEntries(
+				[...given.keys()]
+					.filter((name) => name !== '...')
+					.map((name) => [name, { type: 'string' as const, required: false, allowed: null, default: null }])
+			);
+	for (const [name, spec] of Object.entries(specs)) {
 		const value = given.get(name);
 		if (!value) {
 			if (spec.required) problems.push(`it needs a \`${name}\` prop`);
-			else props[name] = spec.default;
+			else props[name] = spec.type === 'boolean' ? false : (spec.default ?? undefined);
 			continue;
 		}
 		if (value.kind === 'expression') {
 			problems.push(`\`${name}\` must be plain text, not code`);
 			continue;
 		}
-		const literal = spec.type === 'boolean' ? value.value === true || value.value === 'true' : String(value.value);
-		if (spec.oneOf && !spec.oneOf.includes(String(literal))) {
-			problems.push(`\`${name}\` must be ${spec.oneOf.map((option) => `"${option}"`).join(' or ')}`);
+		if (spec.type === 'boolean') {
+			props[name] = value.value === true || value.value === 'true';
 			continue;
 		}
-		props[name] = literal;
+		const text = String(value.value);
+		if (spec.allowed && !spec.allowed.includes(text)) {
+			problems.push(`\`${name}\` must be ${spec.allowed.map((option) => `"${option}"`).join(' or ')}`);
+			continue;
+		}
+		props[name] = text;
 	}
 	return { props, problems };
 }
@@ -212,7 +85,7 @@ function describeValue(prop: JsxProp): string {
 	return String(prop.value.value);
 }
 
-/** Shown in place of a component that isn't built in, or can't render as written. */
+/** Shown in place of a component that isn't installed, or can't render as written. */
 export function renderFallback(
 	name: string,
 	written: readonly JsxProp[],
@@ -222,39 +95,67 @@ export function renderFallback(
 ): string {
 	const tag = `&lt;${escapeHtml(name)}&gt;`;
 	if (inline) {
-		const reason = problems.length > 0 ? `${name} ${problems.join(', ')}` : `${name} isn’t a built-in component`;
+		const reason = problems.length > 0 ? `${name}: ${problems.join('; ')}` : `${name} isn’t an installed component`;
 		return `<span class="mdx-unknown-inline" title="${escapeHtml(reason.replaceAll('`', ''))}">${children.html || tag}</span>`;
 	}
-	const message =
-		problems.length > 0
-			? `couldn’t be shown: ${problems.map((problem) => escapeHtml(problem).replace(/`([^`]+)`/g, '<code>$1</code>')).join('; ')}.`
-			: 'isn’t a built-in component, so it’s shown as written.';
+	const unknown = problems.length === 0;
+	const message = unknown
+		? 'isn’t an installed component, so it’s shown as written.'
+		: `couldn’t be shown: ${problems.map((problem) => escapeHtml(problem).replace(/`([^`]+)`/g, '<code>$1</code>')).join('; ')}.`;
 	const props = written
 		.map(
 			(prop) =>
 				`<div><dt>${escapeHtml(prop.name)}</dt><dd>${escapeHtml(describeValue(prop)).replace(/\n/g, '<br>')}</dd></div>`
 		)
 		.join('');
+	// Offers a kit pre-filled from this exact usage (see kits/starter.ts); MarkdownView opens it for editing.
+	const usage = JSON.stringify({
+		name,
+		props: written.flatMap((prop) =>
+			prop.name !== '...' && prop.value.kind === 'literal' ? [{ name: prop.name, value: prop.value.value }] : []
+		),
+		hasChildren: children.html !== '',
+	});
+	const create = unknown
+		? `<button type="button" class="mdx-unknown-create" data-action="create-component" data-usage="${escapeHtml(usage)}">Create a component for ${tag}</button>`
+		: '';
 	return [
 		`<div class="mdx-unknown" data-component="${escapeHtml(name)}">`,
 		`<p class="mdx-unknown-head"><code>${tag}</code> ${message}</p>`,
 		props ? `<dl class="mdx-unknown-props">${props}</dl>` : '',
 		children.html ? `<div class="mdx-unknown-children">${children.html}</div>` : '',
+		create,
 		'</div>\n',
 	].join('');
 }
 
 /** Renders a component element, or the fallback when it can't be. */
 export function renderComponent(
+	registry: ComponentRegistry,
 	name: string,
 	written: readonly JsxProp[],
 	children: RenderedChildren,
 	context: RenderContext,
 	inline: boolean
 ): string {
-	const definition = componentDefinition(name);
-	if (!definition) return renderFallback(name, written, children, [], inline);
-	const { props, problems } = resolveProps(definition, written);
+	const component = registry.get(name);
+	if (!component) return renderFallback(name, written, children, [], inline);
+	const { props, problems } = resolveProps(component, written);
 	if (problems.length > 0) return renderFallback(name, written, children, problems, inline);
-	return definition.render(props, children, context);
+	let html: string;
+	try {
+		html = renderTemplate(component.template, {
+			props,
+			children: children.html,
+			items: children.items,
+			id: context.id(component.name.toLowerCase()),
+			escape: escapeHtml,
+		});
+	} catch (error) {
+		if (!(error instanceof TemplateLimitError)) throw error;
+		return renderFallback(name, written, children, [error.message], inline);
+	}
+	const tag = inline || component.children === 'inline' ? 'span' : 'div';
+	const attributes = `class="mdx-kit" data-kit="${escapeHtml(component.kitId)}" data-component="${escapeHtml(name)}"`;
+	return `<${tag} ${attributes}>${html}</${tag}>${tag === 'div' ? '\n' : ''}`;
 }

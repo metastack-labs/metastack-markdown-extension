@@ -183,11 +183,16 @@ export function SettingsDialog({
 	settings,
 	onChange,
 	onClose,
+	componentSummary,
+	onOpenComponents,
 }: {
 	readonly open: boolean;
 	readonly settings: Settings;
 	readonly onChange: (patch: Partial<Settings>) => void;
 	readonly onClose: () => void;
+	/** One line about the components in use, from the enabled kits. */
+	readonly componentSummary: string;
+	readonly onOpenComponents: () => void;
 }) {
 	const [fileAccess, setFileAccess] = useState<boolean | null>(null);
 	useEffect(() => {
@@ -310,6 +315,16 @@ export function SettingsDialog({
 							</button>
 						</p>
 					) : null}
+				</section>
+
+				<section className="flex flex-col border-t border-line py-4">
+					<h3 className="pb-1 text-[12px] font-semibold text-fg-subtle">Components</h3>
+					<div className="flex items-center justify-between gap-4 py-1.5">
+						<p className="min-w-0 text-[12px] leading-snug text-fg-muted text-pretty">{componentSummary}</p>
+						<button type="button" className="button button-secondary shrink-0" onClick={onOpenComponents}>
+							Manage components
+						</button>
+					</div>
 				</section>
 
 				<section className="flex flex-col border-t border-line pt-4">

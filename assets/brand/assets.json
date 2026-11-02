@@ -140,6 +140,158 @@
 					"notes": "MetaStack mark (metastack-app@4e57401 icon.svg) in white on a #242824 tile; mark paths reused, not redrawn"
 				}
 			]
+		},
+		{
+			"id": "cws-screenshot-welcome",
+			"surface": "chrome-web-store",
+			"size": "1280x800",
+			"purpose": "Opening a file, folder or new document",
+			"versions": [
+				{
+					"version": 1,
+					"file": "store/screenshot-welcome.v1.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "changes-requested",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": "docs/chrome-asset-review.md",
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/welcome-screen.webp. Aspect-preserving resize onto an opaque white canvas, no crop or retouch. Captured before component kits. Superseded: added padding is unsuitable for Chrome Web Store."
+				},
+				{
+					"version": 2,
+					"file": "store/screenshot-welcome.v2.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "needs-review",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": null,
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/welcome-screen.webp. Full-bleed resize to 1280x800; about 4% aspect-ratio adjustment preserves every UI control with no crop, padding or generated content. Original pre-component-kit capture."
+				}
+			]
+		},
+		{
+			"id": "cws-screenshot-reading",
+			"surface": "chrome-web-store",
+			"size": "1280x800",
+			"purpose": "Reading with the file tree, front matter and outline",
+			"versions": [
+				{
+					"version": 1,
+					"file": "store/screenshot-reading.v1.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "changes-requested",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": "docs/chrome-asset-review.md",
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/reading-view.webp. Aspect-preserving resize onto an opaque white canvas, no crop or retouch. Captured before component kits. Superseded: added padding is unsuitable for Chrome Web Store."
+				},
+				{
+					"version": 2,
+					"file": "store/screenshot-reading.v2.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "needs-review",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": null,
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/reading-view.webp. Full-bleed resize to 1280x800; about 4% aspect-ratio adjustment preserves every UI control with no crop, padding or generated content. Original pre-component-kit capture."
+				}
+			]
+		},
+		{
+			"id": "cws-screenshot-folders",
+			"surface": "chrome-web-store",
+			"size": "1280x800",
+			"purpose": "Browsing a local folder",
+			"versions": [
+				{
+					"version": 1,
+					"file": "store/screenshot-folders.v1.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "changes-requested",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": "docs/chrome-asset-review.md",
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/folder-browser.webp. Aspect-preserving resize onto an opaque white canvas, no crop or retouch. Captured before component kits. Superseded: added padding is unsuitable for Chrome Web Store."
+				},
+				{
+					"version": 2,
+					"file": "store/screenshot-folders.v2.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "needs-review",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": null,
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/folder-browser.webp. Full-bleed resize to 1280x800; about 4% aspect-ratio adjustment preserves every UI control with no crop, padding or generated content. Original pre-component-kit capture."
+				}
+			]
+		},
+		{
+			"id": "cws-screenshot-settings",
+			"surface": "chrome-web-store",
+			"size": "1280x800",
+			"purpose": "Adjusting the reading appearance",
+			"versions": [
+				{
+					"version": 1,
+					"file": "store/screenshot-settings.v1.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "changes-requested",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": "docs/chrome-asset-review.md",
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/reading-settings.webp. Aspect-preserving resize onto an opaque white canvas, no crop or retouch. Captured before component kits. Superseded: added padding is unsuitable for Chrome Web Store."
+				},
+				{
+					"version": 2,
+					"file": "store/screenshot-settings.v2.png",
+					"template": "scripts/store-screenshots.ts",
+					"status": "needs-review",
+					"ledger": "metastack-brand@2026-10-29",
+					"source": "provided",
+					"generated": false,
+					"label": "none",
+					"copy": null,
+					"review": null,
+					"decidedBy": null,
+					"decidedAt": null,
+					"notes": "Original: assets/screenshots/reading-settings.webp. Full-bleed resize to 1280x800; about 4% aspect-ratio adjustment preserves every UI control with no crop, padding or generated content. Original pre-component-kit capture."
+				}
+			]
 		}
 	]
 }

@@ -2,6 +2,8 @@
 
 How MetaStack Markdown gets from this repository to GitHub Releases, the Chrome Web Store, Firefox Add-ons (AMO) and Edge Add-ons.
 
+For the prepared first Chrome upload, start with [chrome-submission.md](chrome-submission.md). It lists the package, copy, images, reviewer instructions and remaining dashboard steps.
+
 ```
 bump version ─► tag vX.Y.Z ─► Release workflow ─► draft GitHub release ─► publish it
                                  checks, zips,         3 zips attached

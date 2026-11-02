@@ -1,6 +1,6 @@
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { safeDecode } from '../../lib/fs/paths.ts';
-import { PROMPT_STATUS } from '../../lib/markdown/components.ts';
+import type { ComponentUsage } from '../../lib/kits/starter.ts';
 import { renderMath, renderMermaid } from '../../lib/markdown/enhance.ts';
 import { isRelativeReference } from '../../lib/markdown/html.ts';
 import { Dialog } from './primitives.tsx';
@@ -21,46 +21,67 @@ interface MarkdownViewProps {
 	readonly onToggleTask?: (index: number, checked: boolean) => void;
 	/** Delay Mermaid while typing in split view. */
 	readonly live?: boolean;
+	/** "Create a component" on a tag no kit renders. */
+	readonly onCreateComponent?: (usage: ComponentUsage) => void;
 }
 
 function prefersReducedMotion(): boolean {
 	return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** PromptBlock's copy button, with production's status messages and a select-it-yourself fallback. */
-async function copyPrompt(button: HTMLButtonElement): Promise<void> {
-	const block = button.closest('.mdx-prompt');
-	const code = block?.querySelector('pre code');
-	const status = block?.querySelector('.mdx-prompt-status');
-	if (!code || !status) return;
+/**
+ * `data-action="copy"` in a kit template: copies the component's `[data-copy-source]`, reports in its
+ * `[data-copy-status]` with the button's `data-copied-text` / `data-failed-text`, and selects the
+ * text when the clipboard isn't available.
+ */
+async function copyFromComponent(button: HTMLButtonElement): Promise<void> {
+	const root = button.closest('.mdx-kit') ?? button.parentElement;
+	const source = root?.querySelector<HTMLElement>('[data-copy-source]');
+	if (!source) return;
+	const status = root?.querySelector<HTMLElement>('[data-copy-status]');
 	button.disabled = true;
 	button.setAttribute('aria-busy', 'true');
 	try {
-		await navigator.clipboard.writeText(code.textContent ?? '');
+		await navigator.clipboard.writeText(source.textContent ?? '');
 		button.dataset.state = 'copied';
-		status.textContent = PROMPT_STATUS.copied;
+		if (status && button.dataset.copiedText) status.textContent = button.dataset.copiedText;
 	} catch {
 		const range = document.createRange();
-		range.selectNodeContents(code);
+		range.selectNodeContents(source);
 		window.getSelection()?.removeAllRanges();
 		window.getSelection()?.addRange(range);
 		button.dataset.state = 'failed';
-		status.textContent = PROMPT_STATUS.failed;
+		if (status && button.dataset.failedText) status.textContent = button.dataset.failedText;
 	} finally {
 		button.disabled = false;
 		button.removeAttribute('aria-busy');
 	}
 }
 
-/** Checklist ticks are for the reader's session only; they never change the document. */
-function updateChecklist(box: HTMLInputElement): void {
-	box.closest('li')?.toggleAttribute('data-checked', box.checked);
-	const list = box.closest('.mdx-checklist');
-	const progress = list?.querySelector('.mdx-checklist-progress');
-	if (!list || !progress) return;
-	const boxes = list.querySelectorAll<HTMLInputElement>('input[data-action="checklist-item"]');
-	const checked = [...boxes].filter((item) => item.checked).length;
-	progress.textContent = `${checked} of ${boxes.length} checked`;
+/**
+ * `data-action="check"` on a checkbox in a kit template. Ticks last for the session and never change
+ * the document; `[data-check-progress]` shows the count, formatted by its `data-format`.
+ */
+function updateChecks(box: HTMLInputElement): void {
+	box.closest('li, [data-check-item]')?.toggleAttribute('data-checked', box.checked);
+	const root = box.closest('.mdx-kit');
+	if (!root) return;
+	const boxes = [...root.querySelectorAll<HTMLInputElement>('input[data-action="check"]')];
+	const checked = boxes.filter((item) => item.checked).length;
+	for (const progress of root.querySelectorAll<HTMLElement>('[data-check-progress]')) {
+		const format = progress.dataset.format ?? '{checked} of {total} checked';
+		progress.textContent = format.replace('{checked}', String(checked)).replace('{total}', String(boxes.length));
+	}
+}
+
+function readUsage(button: HTMLElement): ComponentUsage | null {
+	try {
+		const usage = JSON.parse(button.dataset.usage ?? '') as Partial<ComponentUsage>;
+		if (typeof usage.name !== 'string' || !Array.isArray(usage.props)) return null;
+		return { name: usage.name, props: usage.props, hasChildren: usage.hasChildren === true };
+	} catch {
+		return null;
+	}
 }
 
 export function scrollToHeading(root: ParentNode, id: string): boolean {
@@ -82,6 +103,7 @@ export function MarkdownView({
 	onReference,
 	onToggleTask,
 	live = false,
+	onCreateComponent,
 }: MarkdownViewProps) {
 	const contentRef = useRef<HTMLDivElement>(null);
 	const assetCache = useRef(new Map<string, Promise<string | null>>());
@@ -147,7 +169,8 @@ export function MarkdownView({
 	useEffect(() => {
 		const root = contentRef.current;
 		if (!root) return;
-		const boxes = root.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"]');
+		// Checkboxes that belong to kit components (data-action) aren't Markdown tasks.
+		const boxes = root.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"]:not([data-action])');
 		const interactive = Boolean(onToggleTask) && boxes.length === taskCount;
 		boxes.forEach((box, index) => {
 			box.disabled = !interactive;
@@ -183,15 +206,22 @@ export function MarkdownView({
 				return;
 			}
 
-			const promptButton = target.closest<HTMLButtonElement>('[data-action="copy-prompt"]');
-			if (promptButton) {
-				void copyPrompt(promptButton);
+			const componentCopy = target.closest<HTMLButtonElement>('button[data-action="copy"]');
+			if (componentCopy) {
+				void copyFromComponent(componentCopy);
 				return;
 			}
 
-			const checklistBox = target.closest<HTMLInputElement>('input[data-action="checklist-item"]');
-			if (checklistBox) {
-				updateChecklist(checklistBox);
+			const componentCheck = target.closest<HTMLInputElement>('input[data-action="check"]');
+			if (componentCheck) {
+				updateChecks(componentCheck);
+				return;
+			}
+
+			const create = target.closest<HTMLElement>('[data-action="create-component"]');
+			if (create) {
+				const usage = readUsage(create);
+				if (usage && onCreateComponent) onCreateComponent(usage);
 				return;
 			}
 
@@ -222,7 +252,7 @@ export function MarkdownView({
 				setLightbox({ src: image.currentSrc, alt: image.alt });
 			}
 		},
-		[onReference, onToggleTask]
+		[onReference, onToggleTask, onCreateComponent]
 	);
 
 	return (

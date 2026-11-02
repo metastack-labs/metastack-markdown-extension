@@ -28,6 +28,7 @@ READ
 • An outline of the headings, plus word count and reading time
 • Relative links and images open from the document's own folder
 • Light and dark themes, with adjustable text size, line spacing and page width
+• MDX components like prompt blocks and callouts, and your own components defined in a simple kit file, with no code
 
 EDIT
 • Read, Edit and Split views, with a live preview as you type
@@ -43,7 +44,7 @@ OPEN .MD FILES FROM ANYWHERE
 Turn on "Allow access to file URLs" in the extension's details, and any Markdown file you open in the browser, by dragging it onto a tab or from your file manager, opens in the workspace instead of as plain text.
 
 PRIVATE BY DESIGN
-No accounts, no analytics and no network requests of its own. Your browser reads and saves your files directly.
+No accounts or analytics. Your browser reads and saves your files directly; documents and component kits are not uploaded. Images hosted on the web load from their original websites when a document displays them.
 
 Open source under the MIT licence: https://github.com/metastack-labs/metastack-markdown-extension
 ```
@@ -78,11 +79,15 @@ In the Firefox description, also remove the last Organise bullet: remembering fo
 | Field | Answer |
 | --- | --- |
 | Single purpose | View, edit and organise Markdown files stored on the user's computer. |
-| `storage` justification | Keeps the user's display settings. When the browser opens a local Markdown file, it briefly holds that file's text so the extension's workspace page can show it; these entries are deleted after 7 days. |
+| `storage` justification | Stores display settings and component kits installed by the user locally. It also holds local file text, file URLs and folder entries to pass them from a file tab to the workspace. Entries older than 7 days are removed when the background process starts or another local file opens; at most 20 are kept. Nothing is sent to MetaStack Labs. |
 | Host permission justification (`file:///*`) | A content script runs only on `file://` pages, never on websites. When the browser opens a local Markdown file or folder listing, it reads that text or listing and opens it in the extension's workspace. |
-| Remote code | No, I am not using remote code. |
+| Remote code | No. All JavaScript, rendering libraries and fonts are bundled. Component kits contain HTML templates and scoped CSS, not executable JavaScript. Document HTML is sanitized before display. |
 | Data usage | Tick **Website content**: the extension reads the Markdown files the user opens, on the device only. The Chrome Web Store asks for disclosure even when data never leaves the device. Then tick all three certifications. |
 | Privacy policy URL | https://github.com/metastack-labs/metastack-markdown-extension/blob/main/PRIVACY.md |
+
+Google's [user-data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) requires disclosure of local processing too. The Website content answer describes the documents the user chooses to open, not collection of their browsing history. Confirm the three certifications in the dashboard: data is not sold or transferred outside approved uses, not used for unrelated purposes, and not used for creditworthiness or lending.
+
+For the first upload, use the prepared files and steps in [chrome-submission.md](chrome-submission.md).
 
 ## Firefox Add-ons
 
@@ -100,7 +105,18 @@ Upload the Chrome zip (`.output/*-chrome.zip`) in Partner Center and reuse the C
 
 ## Screenshots
 
-The stores need real captures of the extension, not mock-ups. Capture each one at exactly 1280×800:
+The prepared set in `assets/brand/store/` uses the original captures in `assets/screenshots/`, resized to an opaque, full-bleed 1280×800 image without cropping. A small aspect-ratio adjustment (about 4%) keeps every UI control visible. Run `node scripts/store-screenshots.ts` to reproduce them. No UI content is generated or retouched.
+
+| File | Shows |
+| --- | --- |
+| `screenshot-welcome.v2.png` | Opening a local file, folder or new document |
+| `screenshot-reading.v2.png` | Reading with a folder sidebar, front matter and outline |
+| `screenshot-folders.v2.png` | Browsing a local folder |
+| `screenshot-settings.v2.png` | Theme, text size and reading layout controls |
+
+Review these images before upload. The reading capture contains the source document's front matter, including internal links and a ticket reference. The captures predate component kits and do not demonstrate that feature. At least one screenshot is required; use the welcome image if you prefer to leave the document capture out.
+
+For future captures at exactly 1280×800:
 
 1. Open the workspace, then DevTools (<kbd>F12</kbd>), turn on the device toolbar (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>M</kbd>), and set **Responsive** to 1280 × 800 with a device pixel ratio of 1.
 2. From the device toolbar's **⋮** menu, choose **Capture screenshot**.
@@ -113,4 +129,4 @@ Suggested set, using the files in [`examples/`](../examples):
 4. `examples/syntax-highlighting.md` in dark theme.
 5. The welcome screen with a folder being dragged in.
 
-Save them as `assets/brand/store/screenshot-<n>.v1.png` and add each to [`assets/brand/assets.json`](../assets/brand/assets.json).
+Save new captures as versioned PNGs in `assets/brand/store/` and add each to [`assets/brand/assets.json`](../assets/brand/assets.json). See Google's [image requirements](https://developer.chrome.com/docs/webstore/images).

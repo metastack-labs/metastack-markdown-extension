@@ -2,19 +2,24 @@ import { FilePlus2, FolderOpen } from 'lucide-react';
 import { type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { applyLineEnding } from '../lib/fs/eol.ts';
 import { downloadText } from '../lib/fs/write.ts';
+import { parseKit } from '../lib/kits/kit.ts';
+import { kitForComponent } from '../lib/kits/starter.ts';
+import { registryFromKits } from '../lib/markdown/components.ts';
 import { countWords, renderMarkdown } from '../lib/markdown/render.ts';
 import { sanitizeHtml } from '../lib/markdown/sanitize.ts';
 import { findTaskMarkers } from '../lib/markdown/tasks.ts';
 import { supportsFileSystemAccess } from '../lib/platform.ts';
 import type { ContentWidth } from '../lib/settings.ts';
+import { ComponentsDialog } from './components/ComponentsDialog.tsx';
 import { ConfirmDialog, GrantSaveDialog, NewDocumentDialog, SettingsDialog } from './components/Dialogs.tsx';
-import { DocumentPane } from './components/DocumentPane.tsx';
+import { DocumentPane, type KitBannerProps } from './components/DocumentPane.tsx';
 import { Outline } from './components/Outline.tsx';
 import { DropOverlay, Toast } from './components/Overlays.tsx';
 import { ResizeHandle } from './components/primitives.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { Toolbar } from './components/Toolbar.tsx';
 import { Welcome } from './components/Welcome.tsx';
+import { STARTER_KIT_SOURCE, useKitStyles, useKits } from './use-kits.ts';
 import { useAppliedTheme, useSettings } from './use-settings.ts';
 import { useWorkspace } from './use-workspace.ts';
 
@@ -31,6 +36,8 @@ export function App() {
 	const workspace = useWorkspace();
 	const { doc, draft, dirty, mode } = workspace;
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [componentsOpen, setComponentsOpen] = useState(false);
+	const kits = useKits();
 	const [sidebarWidth, setSidebarWidth] = useState(settings.sidebarWidth);
 	const [outlineWidth, setOutlineWidth] = useState(settings.outlineWidth);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -45,13 +52,55 @@ export function App() {
 	const source = deferred.id === live.id ? deferred.text : live.text;
 	const isMarkdown = doc?.kind === 'markdown';
 	const isMdx = doc?.name.toLowerCase().endsWith('.mdx') ?? false;
+
+	// A kit document previews its own components, and its version wins over an installed one while open.
+	const kitDraft = useMemo(() => (isMarkdown ? parseKit(source) : null), [isMarkdown, source]);
+	const activeKits = useMemo(() => {
+		const draftKit = kitDraft?.kit;
+		return draftKit ? [...kits.active.filter((kit) => kit.id !== draftKit.id), draftKit] : kits.active;
+	}, [kits.active, kitDraft]);
+	const components = useMemo(() => registryFromKits(activeKits), [activeKits]);
+	useKitStyles(activeKits);
+
 	const rendered = useMemo(
-		() => (isMarkdown ? renderMarkdown(source, { mdx: isMdx }) : null),
-		[isMarkdown, isMdx, source]
+		() => (isMarkdown ? renderMarkdown(source, { mdx: isMdx, components, examples: kitDraft !== null }) : null),
+		[isMarkdown, isMdx, source, components, kitDraft]
 	);
 	const sanitizedHtml = useMemo(() => (rendered ? sanitizeHtml(rendered.html) : ''), [rendered]);
 	const taskCount = useMemo(() => (isMarkdown ? findTaskMarkers(source).length : 0), [isMarkdown, source]);
 	const stats = useMemo(() => (isMarkdown ? countWords(source) : null), [isMarkdown, source]);
+
+	const kitBanner = useMemo<KitBannerProps | null>(() => {
+		if (!kitDraft) return null;
+		const draftKit = kitDraft.kit;
+		const installed = draftKit
+			? (kits.list.find((entry) => entry.id === draftKit.id && !entry.builtIn) ??
+				kits.list.find((entry) => entry.id === draftKit.id))
+			: undefined;
+		return {
+			parse: kitDraft,
+			status: !installed ? 'install' : installed.source === draft ? 'installed' : 'update',
+			onInstall: () => {
+				void kits.install(draft).then((outcome) => {
+					if (outcome.kit) {
+						const count = outcome.kit.components.length;
+						workspace.notify(
+							`${outcome.replaced ? 'Updated' : 'Installed'} “${outcome.kit.name}”: ${count} ${count === 1 ? 'component' : 'components'} ready for your documents.`,
+							'success'
+						);
+					} else {
+						workspace.notify(`Couldn’t install the kit: ${outcome.problems[0]?.message ?? 'it isn’t valid'}`, 'error');
+					}
+				});
+			},
+		};
+	}, [kitDraft, kits, draft, workspace.notify]);
+
+	const componentCount = components.size;
+	const componentSummary =
+		componentCount === 0
+			? 'No components are on, so MDX tags like <PromptBlock> show as written.'
+			: `${componentCount} ${componentCount === 1 ? 'component renders' : 'components render'} MDX tags like <PromptBlock> from ${kits.active.length} ${kits.active.length === 1 ? 'kit' : 'kits'}.`;
 
 	const outlineAvailable = isMarkdown && mode !== 'edit';
 	const showOutline = outlineAvailable && settings.outlineOpen;
@@ -140,6 +189,8 @@ export function App() {
 							taskCount={taskCount}
 							dark={dark}
 							scrollRef={scrollRef}
+							kit={kitBanner}
+							onCreateComponent={(usage) => void workspace.openUntitled(`${usage.name}.kit.md`, kitForComponent(usage))}
 						/>
 					) : !workspace.ready || workspace.loading ? (
 						<div className="mx-auto flex max-w-[46rem] flex-col gap-3 px-10 pt-14" aria-busy="true">
@@ -209,6 +260,24 @@ export function App() {
 				settings={settings}
 				onChange={updateSettings}
 				onClose={() => setSettingsOpen(false)}
+				componentSummary={componentSummary}
+				onOpenComponents={() => {
+					setSettingsOpen(false);
+					setComponentsOpen(true);
+				}}
+			/>
+			<ComponentsDialog
+				open={componentsOpen}
+				kits={kits}
+				onClose={() => setComponentsOpen(false)}
+				onNewKit={() => {
+					setComponentsOpen(false);
+					void workspace.openUntitled('my-components.kit.md', STARTER_KIT_SOURCE);
+				}}
+				onEditKit={(entry) => {
+					setComponentsOpen(false);
+					void workspace.openUntitled(`${entry.id}.kit.md`, entry.source);
+				}}
 			/>
 		</div>
 	);
